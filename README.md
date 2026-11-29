@@ -4,6 +4,8 @@ A local, single-kiosk visitor check-in app for a USB keyboard-mode PDF417 scanne
 
 ## Host on aaPanel (browser-only K2, no terminal)
 
+**Scan options:** For a built-in reader, select PDF417 and keyboard/HID (keyboard wedge) output in the device settings, then scan into the focused input. For a browser-accessible camera, choose **Use camera** and allow camera access. Use HTTPS (or localhost). Aim at the whole stacked barcode on the back of the ID, avoiding glare. A successful camera read opens visit details automatically; it does not check anyone in until they confirm. The self-hosted ZXing decoder (`@zxing/library` 0.21.3, license in `public/zxing/LICENSE`) processes frames on-device. No camera images are saved or uploaded. Camera access stops on a read, cancellation, timeout, or when the page is hidden. A proprietary scanner that exposes neither keyboard input nor a camera requires its manufacturer's integration.
+
 The K2 only needs a browser and its scanner in keyboard-input mode. The PHP site writes an actual `.xlsx` workbook on your web server. No Python, Composer, URL rewrite rules, or database required.
 
 1. Point a dedicated subdomain (for example `visitors.example.com`) to your server. In aaPanel **Website → Add site**, choose that domain and a supported **PHP 8.x** version. In **App Store → installed PHP → Extensions**, enable **zip** (`ZipArchive`). Set PHP's `date.timezone` to the reception desk's time zone, e.g. `America/New_York`.

@@ -97,6 +97,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == '/':
             self.reply(200, (ROOT / 'kiosk.html').read_bytes(), 'text/html')
+        elif self.path == '/zxing/index.min.js':
+            self.reply(200, (ROOT / 'public/zxing/index.min.js').read_bytes(), 'application/javascript')
         elif self.path in ('/reasons', '/?api=reasons'):
             self.reply(200, json.dumps(REASONS).encode())
         else:

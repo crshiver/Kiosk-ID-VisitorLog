@@ -3,17 +3,19 @@
 <style>
 *{box-sizing:border-box}body{margin:0;background:#eaf1ec;color:#173c31;font:18px/1.5 system-ui,sans-serif}header,main{max-width:680px;margin:auto}header{padding:30px 24px;font-weight:700;letter-spacing:.04em}main{background:white;border:1px solid #c7d7ce;border-top:5px solid #237450;border-radius:14px;padding:clamp(24px,6vw,52px);box-shadow:0 12px 36px #153c3010}small{font-weight:700;letter-spacing:.1em;color:#47735d}h1{font-size:clamp(32px,6vw,52px);line-height:1.1;letter-spacing:-.05em;margin:14px 0}label{display:block;margin:24px 0 8px;font-weight:650}textarea,select,input,button{font:inherit;border-radius:8px;padding:14px}textarea,select,input{width:100%;border:1px solid #718e7e;background:#fafcfb}textarea{height:76px;resize:none;-webkit-text-security:disc}button{cursor:pointer;border:0;background:#185a40;color:white;font-weight:650}button.secondary{background:#edf3ef;color:#234e3c}button:disabled{opacity:.5;cursor:wait}.actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:24px}#status{color:#90341e}#status:empty{display:none}:focus-visible{outline:3px solid #2987b2;outline-offset:2px}@media(max-width:720px){main{margin:0 14px}}
 </style></head><body><header>Reception / Visitor kiosk</header><main>
-<section id="scan"><small>01 / 02 &nbsp; IDENTIFICATION</small><h1>Visitor check-in</h1><p>Scan the barcode on the back of your ID, then select Continue.</p>
-<label for="raw">ID scanner input</label><textarea id="raw" autofocus autocomplete="off" spellcheck="false" placeholder="Ready for scan…"></textarea><div class="actions"><button id="next">Continue →</button><button id="clear" class="secondary">Clear scan</button></div></section>
+<section id="scan"><small>01 / 02 &nbsp; IDENTIFICATION</small><h1>Visitor check-in</h1>
+<div id="scanner"><p>Scan the barcode on the back of your ID with the built-in scanner, then select Continue. Or use the camera.</p>
+<label for="raw">ID scanner input</label><textarea id="raw" autofocus autocomplete="off" spellcheck="false" placeholder="Ready for scan…"></textarea><div class="actions"><button id="next">Continue →</button><button id="camera" class="secondary">Use camera</button><button id="clear" class="secondary">Clear scan</button></div></div>
+<div id="preview" hidden><p>Hold the wide, striped PDF417 barcode steady and in focus. Keep the entire barcode in view.</p><video id="video" muted playsinline style="width:100%;max-height:45vh;background:#173c31"></video><button id="stopCamera" class="secondary">Back to built-in scanner</button></div></section>
 <form id="visit" hidden><small>02 / 02 &nbsp; VISIT DETAILS</small><h1>Reason for visit</h1><p>Checking in as <strong id="visitor"></strong>.</p><label for="reason">What brings you here?</label><select id="reason" required><option value="">Select a reason</option></select>
 <div id="custom" hidden><label for="other">Describe your visit</label><input id="other" maxlength="200" autocomplete="off"></div><div class="actions"><button id="save">Check in</button><button type="button" class="secondary" id="cancel">Cancel</button></div></form>
 <section id="done" hidden><small>CHECK-IN COMPLETE</small><h1>You're checked in.</h1><p>Your visit has been recorded. Please see reception.</p><button id="again">Next visitor</button></section><p role="alert" id="status"></p></main>
-<script>
+<script src="zxing/index.min.js" defer></script><script>
 const $ = id => document.getElementById(id);
 let scannedAt, timer, busy = false;
-function reset(){clearTimeout(timer);$('raw').value='';scannedAt=null;$('visit').reset();$('other').required=false;$('custom').hidden=true;$('visitor').textContent='';$('visit').hidden=$('done').hidden=true;$('scan').hidden=false;$('status').textContent='';$('raw').focus()}
+function reset(){stopCamera();clearTimeout(timer);$('raw').value='';scannedAt=null;$('visit').reset();$('other').required=false;$('custom').hidden=true;$('visitor').textContent='';$('visit').hidden=$('done').hidden=true;$('scan').hidden=false;$('status').textContent='';$('raw').focus()}
 function idle(){clearTimeout(timer);timer=setTimeout(reset,90000)}
-function lock(value){busy=value;for(const id of ['next','save','cancel','clear','reason','other']) $(id).disabled=value;$('raw').readOnly=value}
+function lock(value){busy=value;for(const id of ['next','camera','save','cancel','clear','reason','other']) $(id).disabled=value;$('raw').readOnly=value}
 const endpoint = route => '?api=' + route.slice(1);
 async function post(url,data){const r=await fetch(endpoint(url),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});const result=await r.json();if(!r.ok)throw Error(result.error||'Please try again.');return result}
 $('raw').oninput=()=>{if(!$('raw').value)scannedAt=null;else if(!scannedAt)scannedAt=new Date().toISOString();idle()};
@@ -21,4 +23,39 @@ $('next').onclick=async()=>{if(busy)return;if(!$('raw').value.trim()){ $('status
 $('reason').onchange=()=>{const show=$('reason').value==='Other';$('custom').hidden=!show;$('other').required=show;if(show)$('other').focus();idle()};$('other').oninput=idle;
 $('visit').onsubmit=async e=>{e.preventDefault();if(busy)return;clearTimeout(timer);const data={raw:$('raw').value,scannedAt,reason:$('reason').value,other:$('other').value};lock(true);try{await post('/visit',data);reset();$('scan').hidden=true;$('done').hidden=false;$('again').focus();timer=setTimeout(reset,5000)}catch(err){$('status').textContent=err.message;idle()}finally{lock(false)}};
 $('clear').onclick=$('cancel').onclick=$('again').onclick=reset;
+let session=0, stream=null, retry;
+function stopCamera(){
+  ++session;clearTimeout(retry);
+  if(stream) stream.getTracks().forEach(track=>track.stop());
+  stream=null;$('video').srcObject=null;$('preview').hidden=true;$('scanner').hidden=false;
+}
+$('stopCamera').onclick=reset;
+window.addEventListener('pagehide',stopCamera);
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&!$('preview').hidden)reset()});
+$('camera').onclick=async()=>{
+  if(busy)return;
+  reset();const active=session;
+  $('scanner').hidden=true;$('preview').hidden=false;$('stopCamera').focus();idle();
+  try{
+    if(!navigator.mediaDevices?.getUserMedia)throw Error('Camera access requires HTTPS and a camera-enabled browser.');
+    if(!window.ZXing?.BrowserPDF417Reader)throw Error('Camera decoder unavailable. Reload the page or use the built-in scanner.');
+    const reader=new ZXing.BrowserPDF417Reader();
+    const media=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}});
+    if(active!==session){media.getTracks().forEach(track=>track.stop());return}
+    stream=media;$('video').srcObject=media;await $('video').play();
+    const scanFrame=()=>{
+      if(active!==session)return;
+      if($('video').readyState>=2){
+        let result;
+        try{result=reader.decode($('video'))}catch{/* No readable PDF417 in this frame. */}
+        if(result){stopCamera();$('raw').value=result.getText();scannedAt=new Date().toISOString();$('next').click();return}
+      }
+      retry=setTimeout(scanFrame,250);
+    };
+    scanFrame();
+  }catch(e){
+    if(active!==session)return;
+    reset();$('status').textContent=e.name==='NotAllowedError'?'Camera permission denied. Allow camera access for this site or use the built-in scanner.':e.name==='NotFoundError'?'No camera found. Use the built-in scanner.':e.message;
+  }
+};
 </script></body></html>
