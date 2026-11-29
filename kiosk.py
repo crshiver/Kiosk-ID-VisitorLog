@@ -97,13 +97,13 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == '/':
             self.reply(200, (ROOT / 'kiosk.html').read_bytes(), 'text/html')
-        elif self.path == '/reasons':
+        elif self.path in ('/reasons', '/?api=reasons'):
             self.reply(200, json.dumps(REASONS).encode())
         else:
             self.send_error(404)
 
     def do_POST(self):
-        if self.path not in ('/scan', '/visit'):
+        if self.path not in ('/scan', '/visit', '/?api=scan', '/?api=visit'):
             return self.send_error(404)
         port = self.server.server_port
         if self.headers.get('Origin') not in (None, f'http://localhost:{port}', f'http://127.0.0.1:{port}') or self.headers.get_content_type() != 'application/json':
@@ -115,7 +115,7 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(size))
             if not isinstance(data, dict):
                 raise ValueError('Invalid scan.')
-            if self.path == '/scan':
+            if self.path in ('/scan', '/?api=scan'):
                 name, _ = identity(data.get('raw'))
                 result = {'name': name}
             else:
